@@ -7,6 +7,7 @@ import logging
 import re
 import tomllib
 from dataclasses import dataclass, field
+from datetime import date
 from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -24,6 +25,7 @@ _PARAM_TYPES: dict[str, type] = {
     "integer": int,
     "number": float,
     "boolean": bool,
+    "date": date,
 }
 _PARAM_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
 _PLACEHOLDER_RE = re.compile(r"%\((\w+)\)s")
@@ -91,6 +93,10 @@ def _default_matches_type(default: Any, param_type: str) -> bool:
     # bool is checked first because isinstance(True, int) is True in Python.
     if param_type == "boolean":
         return isinstance(default, bool)
+    if param_type == "date":
+        # tomllib returns a date for an unquoted YYYY-MM-DD value. A datetime is
+        # not a date here: the param only accepts a calendar day.
+        return type(default) is date
     if isinstance(default, bool):
         return False
     if param_type == "integer":

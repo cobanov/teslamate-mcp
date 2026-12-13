@@ -8,12 +8,12 @@ description = "Case-insensitive substring match on the car's name. Omit for all 
 
 [[params]]
 name = "start_date"
-type = "string"
+type = "date"
 description = "First local calendar day to show, ISO format (YYYY-MM-DD). Defaults to 6 days before end_date."
 
 [[params]]
 name = "end_date"
-type = "string"
+type = "date"
 description = "Last local calendar day to show, ISO format (YYYY-MM-DD). Defaults to today. For a single day, pass the same date as start_date and end_date."
 
 [[params]]
