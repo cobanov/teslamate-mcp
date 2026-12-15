@@ -15,12 +15,12 @@ description = "Case-insensitive substring match on the car's name. Omit for all 
 
 [[params]]
 name = "start_date"
-type = "string"
+type = "date"
 description = "Earliest local calendar date to include, ISO format (YYYY-MM-DD)."
 
 [[params]]
 name = "end_date"
-type = "string"
+type = "date"
 description = "Latest local calendar date to include, ISO format (YYYY-MM-DD)."
 
 [[output]]
