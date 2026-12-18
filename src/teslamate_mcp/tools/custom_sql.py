@@ -22,10 +22,9 @@ _FORBIDDEN_KEYWORDS = re.compile(
     re.IGNORECASE,
 )
 
-_COMMENT_LINE = re.compile(r"--.*$", re.MULTILINE)
-_COMMENT_BLOCK = re.compile(r"/\*.*?\*/", re.DOTALL)
-_STRING_SINGLE = re.compile(r"'(?:''|[^'])*'")
-_STRING_DOUBLE = re.compile(r'"(?:""|[^"])*"')
+# Opening delimiter of a dollar-quoted string: $$ or $tag$ (the tag follows
+# unquoted-identifier rules, so a $1 parameter placeholder never matches).
+_DOLLAR_QUOTE_OPEN = re.compile(r"\$[A-Za-z_\x80-\U0010ffff][A-Za-z0-9_\x80-\U0010ffff]*\$|\$\$")
 
 
 class SqlValidationError(ValueError):
@@ -33,12 +32,73 @@ class SqlValidationError(ValueError):
 
 
 def _strip_safe(sql: str) -> str:
-    """Remove comments and string literals so keyword detection doesn't false-positive."""
-    s = _COMMENT_BLOCK.sub("", sql)
-    s = _COMMENT_LINE.sub("", s)
-    s = _STRING_SINGLE.sub("''", s)
-    s = _STRING_DOUBLE.sub('""', s)
-    return s
+    """Remove comments and string literals so keyword detection doesn't false-positive.
+
+    A single left-to-right scan, so comment markers inside a literal (and
+    quotes inside a comment) are not mistaken for the real thing. Handles
+    the literal forms PostgreSQL accepts: plain '...' strings, E'...'
+    escape strings, "..." quoted identifiers, and $tag$...$tag$
+    dollar-quoted strings.
+    """
+    out: list[str] = []
+    i, n = 0, len(sql)
+    while i < n:
+        pair = sql[i : i + 2]
+        if pair == "--":
+            while i < n and sql[i] not in "\r\n":
+                i += 1
+            out.append(" ")
+        elif pair == "/*":
+            # PostgreSQL block comments nest.
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if sql[i : i + 2] == "/*":
+                    depth, i = depth + 1, i + 2
+                elif sql[i : i + 2] == "*/":
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            out.append(" ")
+        elif sql[i] in "'\"":
+            quote = sql[i]
+            # In an E'...' string a backslash escapes the next character,
+            # so an escaped quote does not end the literal.
+            escape_string = (
+                quote == "'"
+                and i > 0
+                and sql[i - 1] in "eE"
+                and (i == 1 or not (sql[i - 2].isalnum() or sql[i - 2] in "_$"))
+            )
+            i += 1
+            while i < n:
+                if escape_string and sql[i] == "\\":
+                    i += 2
+                elif sql[i] == quote:
+                    if sql[i + 1 : i + 2] == quote:  # doubled quote = escaped
+                        i += 2
+                    else:
+                        i += 1
+                        break
+                else:
+                    i += 1
+            out.append(quote * 2)
+        elif sql[i].isalpha() or sql[i] == "_" or ord(sql[i]) >= 128:
+            # PostgreSQL identifiers can contain dollar signs. Consume the
+            # entire identifier before looking for a dollar-quote delimiter.
+            start = i
+            i += 1
+            while i < n and (sql[i].isalnum() or sql[i] in "_$" or ord(sql[i]) >= 128):
+                i += 1
+            out.append(sql[start:i])
+        elif sql[i] == "$" and (match := _DOLLAR_QUOTE_OPEN.match(sql, i)):
+            delimiter = match.group(0)
+            end = sql.find(delimiter, match.end())
+            i = n if end == -1 else end + len(delimiter)
+            out.append("''")
+        else:
+            out.append(sql[i])
+            i += 1
+    return "".join(out)
 
 
 def validate_sql(sql: str) -> None:
