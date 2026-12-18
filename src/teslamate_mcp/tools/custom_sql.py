@@ -24,7 +24,7 @@ _FORBIDDEN_KEYWORDS = re.compile(
 
 # Opening delimiter of a dollar-quoted string: $$ or $tag$ (the tag follows
 # unquoted-identifier rules, so a $1 parameter placeholder never matches).
-_DOLLAR_QUOTE_OPEN = re.compile(r"\$[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*\$|\$\$")
+_DOLLAR_QUOTE_OPEN = re.compile(r"\$[A-Za-z_\x80-\U0010ffff][A-Za-z0-9_\x80-\U0010ffff]*\$|\$\$")
 
 
 class SqlValidationError(ValueError):
@@ -45,8 +45,8 @@ def _strip_safe(sql: str) -> str:
     while i < n:
         pair = sql[i : i + 2]
         if pair == "--":
-            end = sql.find("\n", i)
-            i = n if end == -1 else end
+            while i < n and sql[i] not in "\r\n":
+                i += 1
             out.append(" ")
         elif pair == "/*":
             # PostgreSQL block comments nest.
@@ -82,6 +82,14 @@ def _strip_safe(sql: str) -> str:
                 else:
                     i += 1
             out.append(quote * 2)
+        elif sql[i].isalpha() or sql[i] == "_" or ord(sql[i]) >= 128:
+            # PostgreSQL identifiers can contain dollar signs. Consume the
+            # entire identifier before looking for a dollar-quote delimiter.
+            start = i
+            i += 1
+            while i < n and (sql[i].isalnum() or sql[i] in "_$" or ord(sql[i]) >= 128):
+                i += 1
+            out.append(sql[start:i])
         elif sql[i] == "$" and (match := _DOLLAR_QUOTE_OPEN.match(sql, i)):
             delimiter = match.group(0)
             end = sql.find(delimiter, match.end())

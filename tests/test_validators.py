@@ -17,6 +17,7 @@ from teslamate_mcp.tools.custom_sql import SqlValidationError, validate_sql
         "SELECT 'DROP TABLE foo' AS s",  # forbidden keyword only inside a string literal
         "SELECT 1 -- DROP TABLE foo\n",  # forbidden keyword in a comment
         "SELECT 1;",  # single trailing semicolon
+        "SELECT $etiket_ş$one;two$etiket_ş$ AS s",
         "SELECT $$a;b$$ AS s",  # semicolon inside a dollar-quoted string
         "SELECT $tag$DELETE FROM cars$tag$ AS s",  # keyword in a tagged dollar quote
         r"SELECT E'it\'s; fine' AS s",  # escaped quote in an E-string
@@ -36,6 +37,8 @@ def test_accepts_valid_queries(sql: str) -> None:
         ("INSERT INTO cars VALUES (1)", "Only SELECT"),
         ("UPDATE cars SET name = 'x'", "Only SELECT"),
         ("SELECT 1; SELECT 2", "Multiple"),
+        ("SELECT 1 AS item$tag$; SELECT 2", "Multiple"),
+        ("SELECT 1 -- first\r; SELECT 2", "Multiple"),
         ("EXPLAIN ANALYZE SELECT 1", "Only SELECT"),
         ("VACUUM cars", "Only SELECT"),
         ("SELECT * FROM cars; DROP TABLE cars", "Multiple"),
